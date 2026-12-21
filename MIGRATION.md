@@ -14,6 +14,7 @@ How to move an AI agent and developer setup between machines: macOS, Debian/Ubun
 | Knowledge base | `git clone` if `KB_REPO=<git url>` is set (uses the gh CLI login once gh is signed in); skipped otherwise |
 | MCP manifests | `scripts/export-mcp.py` writes client configs for Claude, Cursor, Codex, and a generic checklist |
 | Media tools: ffmpeg, sox | `--profile media` or `all` |
+| Secret tooling: age, Bitwarden CLI (`bw`), 1Password CLI where installable | `--profile all` or `--with-secrets-tools` (`bw`: `brew install bitwarden-cli` on macOS; official Linux binary into `~/.local/bin/bw`, npm `@bitwarden/cli` fallback) |
 | Routines | `routines/manifest.example.json` (adapt to your own scheduler) |
 
 Not exported: secret/auth/cookie files, symlinks, private directories (any `*-private` dir), anything named "confidential", and any paths or markers listed in your local `~/.config/portable-env/confidential-markers.txt`.
@@ -21,7 +22,7 @@ Not exported: secret/auth/cookie files, symlinks, private directories (any `*-pr
 ### 1-unlock automatic (API keys and service tokens)
 | Item | How |
 | --- | --- |
-| GEMINI_API_KEY, XAI_API_KEY, ELEVENLABS_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, GITHUB_TOKEN, optional SUPABASE_ACCESS_TOKEN / GOOGLE_OAUTH_ACCESS_TOKEN | **1Password CLI:** `bash scripts/hydrate-secrets.sh --backend 1password` runs `op inject` on `secrets/op-template.env`; one Touch ID / passkey / master-password unlock fills every key. **age:** `bash scripts/hydrate-secrets.sh --backend age` decrypts `~/.config/portable-env/env.age` with your age identity, SSH key, or passphrase. |
+| GEMINI_API_KEY, XAI_API_KEY, ELEVENLABS_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, GITHUB_TOKEN, optional SUPABASE_ACCESS_TOKEN / GOOGLE_OAUTH_ACCESS_TOKEN | **Bitwarden CLI (free):** `bw login`, `export BW_SESSION="$(bw unlock --raw)"`, then `bash scripts/hydrate-secrets.sh --backend bitwarden` reads the `bw://` references in `secrets/bitwarden.env.example`. **1Password CLI:** `bash scripts/hydrate-secrets.sh --backend 1password` runs `op inject` on `secrets/op-template.env`; one Touch ID / passkey / master-password unlock fills every key. **age:** `bash scripts/hydrate-secrets.sh --backend age` decrypts `~/.config/portable-env/env.age` with your age identity, SSH key, or passphrase. |
 | Output | `~/.config/portable-env/.env` (mode 600, outside any repo). Load with `set -a; . ~/.config/portable-env/.env; set +a`. |
 
 Note: CLI sign-ins (Claude, ChatGPT) are subscriptions tied to an account login, not API keys.
@@ -41,8 +42,10 @@ Putting ANTHROPIC_API_KEY / OPENAI_API_KEY in the env switches those CLIs to pay
 ## New machine checklist (under ~2 minutes of clicking once tools are installed)
 
 1. `git clone <portable-env> && cd portable-env && bash bootstrap.sh --profile all`
-2. Sign in to 1Password (or place your age identity / encrypted bundle), then
-   `bash scripts/hydrate-secrets.sh --backend 1password` (or `--backend age`).
+2. Unlock your secret store, then hydrate:
+   - Bitwarden (free): `bw login`, `export BW_SESSION="$(bw unlock --raw)"`, `bash scripts/hydrate-secrets.sh --backend bitwarden`
+   - 1Password: sign in, `bash scripts/hydrate-secrets.sh --backend 1password`
+   - age: place your age identity / encrypted bundle, `bash scripts/hydrate-secrets.sh --backend age`
 3. `gh auth login` (choose GitHub.com, HTTPS, login with browser or passkey). To clone your
    knowledge base, set `KB_REPO=<git url>`; if it didn't clone because gh wasn't signed
    in yet, re-run `KB_REPO=<git url> bash bootstrap.sh --profile core`.

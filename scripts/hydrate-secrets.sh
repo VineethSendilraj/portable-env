@@ -9,6 +9,10 @@
 #   bash scripts/hydrate-secrets.sh --backend 1password [--out FILE] [--force]
 #       op inject -i secrets/op-template.env -o FILE   (one Touch ID / passkey unlock)
 #
+#   bash scripts/hydrate-secrets.sh --backend bitwarden [--template FILE] [--out FILE] [--force]
+#       Read Bitwarden items listed in secrets/bitwarden.env.example (bw:// references)
+#       using the official bw CLI. Needs BW_SESSION from: export BW_SESSION="$(bw unlock --raw)"
+#
 #   bash scripts/hydrate-secrets.sh --backend age [--in FILE.age] [--identity FILE] [--out FILE] [--force]
 #       Decrypt an age-encrypted .env (passphrase, age identity, or SSH key).
 #
@@ -25,9 +29,9 @@ TEMPLATE="$ROOT/secrets/.env.template"
 OP_TEMPLATE="$ROOT/secrets/op-template.env"
 OUT="$PE_HOME/.env"
 BACKEND=""; MODE="hydrate"; IN=""; IDENTITY=""; RECIPIENTS="$PE_HOME/age-recipients.txt"
-FORCE=0; STRICT=0
+FORCE=0; STRICT=0; BW_TEMPLATE="${BITWARDEN_TEMPLATE:-$ROOT/secrets/bitwarden.env.example}"
 
-usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "hydrate-secrets: $*" >&2; exit 1; }
 
 while [ $# -gt 0 ]; do
@@ -37,6 +41,8 @@ while [ $# -gt 0 ]; do
     --backend) BACKEND="${2:-}"; shift ;;
     --backend=*) BACKEND="${1#*=}" ;;
     --out) OUT="${2:-}"; shift ;;
+    --template) BW_TEMPLATE="${2:-}"; shift ;;
+    --template=*) BW_TEMPLATE="${1#*=}" ;;
     --in) IN="${2:-}"; shift ;;
     --identity) IDENTITY="${2:-}"; shift ;;
     --recipients) RECIPIENTS="${2:-}"; shift ;;
@@ -82,7 +88,7 @@ check() {
   done
 
   echo "== Secret tooling"
-  for tool in op age age-keygen sops; do
+  for tool in op bw age age-keygen sops; do
     printf '  %-10s %s\n' "$tool" "$(command -v "$tool" >/dev/null 2>&1 && echo installed || echo "not installed")"
   done
 
@@ -155,6 +161,80 @@ hydrate_1password() {
   echo "hydrated $OUT via 1Password (values not shown)"
 }
 
+hydrate_bitwarden() {
+  command -v bw >/dev/null 2>&1 || [ ! -x "$HOME/.local/bin/bw" ] || PATH="$HOME/.local/bin:$PATH"
+  command -v bw >/dev/null 2>&1 || die "Bitwarden CLI (bw) not installed. macOS: brew install bitwarden-cli; Linux: bash bootstrap.sh --with-secrets-tools (or npm install -g @bitwarden/cli)"
+  command -v jq >/dev/null 2>&1 || die "jq is required for --backend bitwarden"
+  [ -f "$BW_TEMPLATE" ] || die "Bitwarden mapping not found: $BW_TEMPLATE"
+  local status
+  status="$(bw status 2>/dev/null | jq -r '.status // "unknown"' 2>/dev/null || echo unknown)"
+  case "$status" in
+    unauthenticated) die "bw is not logged in. Run: bw login   then: export BW_SESSION=\"\$(bw unlock --raw)\"" ;;
+  esac
+  if [ -z "${BW_SESSION:-}" ]; then
+    die "vault is locked (BW_SESSION not set). Run: export BW_SESSION=\"\$(bw unlock --raw)\"   then re-run this command"
+  fi
+  status="$(bw status --session "$BW_SESSION" 2>/dev/null | jq -r '.status // "unknown"' 2>/dev/null || echo unknown)"
+  [ "$status" = unlocked ] || die "BW_SESSION is invalid or the vault is locked (status: $status). Run: export BW_SESSION=\"\$(bw unlock --raw)\""
+  guard_out
+  bw sync --session "$BW_SESSION" >/dev/null 2>&1 || echo "hydrate-secrets: WARN: bw sync failed; using the locally cached vault" >&2
+
+  local tmp; tmp="$(mktemp "$PE_HOME/.hydrate.XXXXXX")"; chmod 600 "$tmp"
+  trap "rm -f '$tmp'" EXIT
+  local line name ref item field json value missing=0 count=0 lineno=0
+  {
+    echo "# hydrated by portable-env scripts/hydrate-secrets.sh --backend bitwarden"
+    while IFS= read -r line || [ -n "$line" ]; do
+      lineno=$((lineno+1))
+      line="${line#"${line%%[![:space:]]*}"}"
+      case "$line" in ''|'#'*) continue ;; esac
+      line="${line#export }"
+      name="${line%%=*}"; ref="${line#*=}"
+      ref="${ref%\"}"; ref="${ref#\"}"; ref="${ref%\'}"; ref="${ref#\'}"
+      if ! [[ "$name" =~ ^[A-Z][A-Z0-9_]*$ ]]; then rm -f "$tmp"; die "$BW_TEMPLATE:$lineno: bad variable name"; fi
+      case "$ref" in
+        bw://?*) ref="${ref#bw://}" ;;
+        '') continue ;;
+        *) rm -f "$tmp"; die "$BW_TEMPLATE:$lineno: $name must map to a bw:// reference" ;;
+      esac
+      if [[ "$ref" == */* ]]; then item="${ref%%/*}"; field="${ref#*/}"; else item="$ref"; field="password"; fi
+      if ! json="$(bw get item "$item" --session "$BW_SESSION" 2>/dev/null)"; then
+        echo "hydrate-secrets: $name: Bitwarden item not found or ambiguous: $item" >&2; missing=$((missing+1)); continue
+      fi
+      if [ "$field" = password ] && [ "$(jq -r '.login.password // empty' <<<"$json")" = "" ]; then
+        # Secure notes and non-login items have no password: fall back to the item's notes.
+        field=notes
+      fi
+      case "$field" in
+        password) value="$(jq -r '.login.password // empty' <<<"$json")" ;;
+        username) value="$(jq -r '.login.username // empty' <<<"$json")" ;;
+        notes)    value="$(jq -r '.notes // empty' <<<"$json")" ;;
+        *)        value="$(jq -r --arg f "$field" '[.fields[]? | select(.name == $f) | .value][0] // empty' <<<"$json")"
+                  # Linked custom fields (type 3): linkedId 100 = username, 101 = password.
+                  local ltype lid
+                  ltype="$(jq -r --arg f "$field" '[.fields[]? | select(.name == $f) | .type][0] // empty' <<<"$json")"
+                  if [ "$ltype" = 3 ]; then
+                    lid="$(jq -r --arg f "$field" '[.fields[]? | select(.name == $f) | .linkedId][0] // empty' <<<"$json")"
+                    case "$lid" in
+                      100) value="$(jq -r '.login.username // empty' <<<"$json")" ;;
+                      101) value="$(jq -r '.login.password // empty' <<<"$json")" ;;
+                    esac
+                  fi ;;
+      esac
+      if [ -z "$value" ]; then
+        echo "hydrate-secrets: $name: item '$item' has no value for '$field'" >&2; missing=$((missing+1)); continue
+      fi
+      # Single-quote for safe sourcing; escape embedded single quotes.
+      printf "%s='%s'\n" "$name" "${value//\'/\'\\\'\'}"
+      count=$((count+1))
+    done < "$BW_TEMPLATE"
+  } >> "$tmp" || { rm -f "$tmp"; die "Bitwarden hydration failed"; }
+  if [ "$missing" -gt 0 ]; then rm -f "$tmp"; die "$missing mapping(s) could not be resolved; nothing written"; fi
+  [ "$count" -gt 0 ] || { rm -f "$tmp"; die "no bw:// mappings found in $BW_TEMPLATE"; }
+  mv "$tmp" "$OUT"; chmod 600 "$OUT"
+  echo "hydrated $OUT via Bitwarden ($count variables; values not shown)"
+}
+
 hydrate_age() {
   command -v age >/dev/null 2>&1 || die "age not installed. macOS: brew install age; Debian/Ubuntu: sudo apt-get install age"
   [ -n "$IN" ] || IN="$PE_HOME/env.age"
@@ -194,7 +274,8 @@ case "$MODE" in
     case "$BACKEND" in
       1password|op) hydrate_1password ;;
       age) hydrate_age ;;
-      "") die "choose --backend 1password|age, or use --check" ;;
+      bitwarden|bw) hydrate_bitwarden ;;
+      "") die "choose --backend 1password|bitwarden|age, or use --check" ;;
       *) die "unknown backend: $BACKEND" ;;
     esac ;;
 esac

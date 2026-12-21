@@ -9,7 +9,7 @@
 # Supports macOS (Homebrew) and Debian/Ubuntu (apt). Idempotent: safe to re-run.
 #   core   git gh tmux uv jq ripgrep node python3 + claude, codex, agy (Antigravity), gemini CLIs (+ grok if missing)
 #   media  core + ffmpeg and sox (audio/video processing)
-#   all    same as media, plus optional secret tooling (age; 1Password CLI where installable)
+#   all    same as media, plus optional secret tooling (age, Bitwarden CLI; 1Password CLI where installable)
 #
 # Optional repos (cloned only when set):
 #   KB_REPO             git URL of your knowledge-base repo, cloned into $WORKSPACE_ROOT/kb
@@ -152,15 +152,48 @@ fi
 if have grok || [ -x "$HOME/.local/bin/grok" ]; then log "  grok present"
 else warn "grok (Grok Build CLI) not found: install it with the official Grok Build installer for this OS, then run 'grok login'"; fi
 
+install_bw_linux() {
+  local arch asset tag tmpd
+  case "$(uname -m)" in
+    x86_64|amd64) arch=linux ;;
+    aarch64|arm64) arch=linux-arm64 ;;
+    *) arch="" ;;
+  esac
+  if [ "$DRY" = 1 ]; then
+    log "  [dry-run] install official Bitwarden CLI (${arch:-linux}) from https://github.com/bitwarden/clients/releases into ~/.local/bin/bw (fallback: npm install -g @bitwarden/cli)"
+    return 0
+  fi
+  if [ -n "$arch" ] && have unzip && have curl; then
+    tmpd="$(mktemp -d)"
+    tag="$(curl -fsSL 'https://api.github.com/repos/bitwarden/clients/releases?per_page=30' 2>/dev/null \
+      | { if have jq; then jq -r '[.[] | select(.tag_name | startswith("cli-v"))][0].tag_name // empty'; else grep -o '"tag_name": *"cli-v[^"]*"' | head -1 | sed 's/.*"\(cli-v[^"]*\)"/\1/'; fi; } || true)"
+    if [ -n "$tag" ]; then
+      asset="bw-oss-$arch-${tag#cli-v}.zip"
+      if curl -fsSL -o "$tmpd/$asset" "https://github.com/bitwarden/clients/releases/download/$tag/$asset" \
+         && unzip -oq "$tmpd/$asset" -d "$tmpd" && [ -f "$tmpd/bw" ]; then
+        mkdir -p "$HOME/.local/bin" && install -m 755 "$tmpd/bw" "$HOME/.local/bin/bw" && log "  bw installed: $HOME/.local/bin/bw ($tag)"
+      fi
+    fi
+    rm -rf "$tmpd"
+  fi
+  if ! have bw && [ ! -x "$HOME/.local/bin/bw" ]; then npm_global bw @bitwarden/cli; fi
+  have bw || [ -x "$HOME/.local/bin/bw" ] || warn "Bitwarden CLI not installed; see https://bitwarden.com/help/cli/"
+}
+
 # ---------------------------------------------------------------- secret tooling (optional)
 if [ "$SECRETS_TOOLS" = 1 ]; then
-  log "==> optional secret tooling (age, 1Password CLI)"
+  log "==> optional secret tooling (age, Bitwarden CLI, 1Password CLI)"
   if have age; then log "  age present"
   elif [ "$OS" = debian ]; then apt_install age
   elif [ "$OS" = macos ]; then brew_install age; fi
   if have op; then log "  op present"
   elif [ "$OS" = macos ]; then run brew install --cask 1password-cli || warn "1password-cli install failed"
   else log "  1Password CLI: install manually from https://developer.1password.com/docs/cli/get-started/ (needs 1Password's apt repo)"; fi
+  # Bitwarden CLI (free, open-source password manager): Homebrew on macOS; on Linux the
+  # official standalone binary from GitHub releases into ~/.local/bin, falling back to npm.
+  if have bw || [ -x "$HOME/.local/bin/bw" ]; then log "  bw (Bitwarden CLI) present"
+  elif [ "$OS" = macos ]; then run brew install bitwarden-cli || warn "bitwarden-cli install failed"
+  else install_bw_linux; fi
 fi
 
 # ---------------------------------------------------------------- media tools
@@ -238,7 +271,7 @@ else python3 "$ROOT/scripts/export-mcp.py" --target all --out "$ROOT/out/mcp" >/
 
 # ---------------------------------------------------------------- summary
 log "==> summary"
-for c in git gh tmux uv jq rg node python3 claude codex agy gemini grok op age ffmpeg pdflatex dvisvgm; do
+for c in git gh tmux uv jq rg node python3 claude codex agy gemini grok op bw age ffmpeg pdflatex dvisvgm; do
   p="$(command -v "$c" 2>/dev/null || true)"
   [ -z "$p" ] && [ -x "$HOME/.local/bin/$c" ] && p="$HOME/.local/bin/$c"
   printf '  %-9s %s\n' "$c" "${p:-missing}"
