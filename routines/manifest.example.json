@@ -1,0 +1,24 @@
+{
+  "$schema_version": 1,
+  "description": "Example routines to recreate on a new machine or agent platform. Replace with your own. Contains no secrets.",
+  "timezone": "UTC",
+  "timezone_note": "Cron expressions are in the timezone above. Convert if your scheduler runs in another timezone.",
+  "global_rules": [
+    "Never send, reply, buy, or contact anyone without the owner's explicit approval; draft only.",
+    "Stay silent when there is nothing worth reporting."
+  ],
+  "routines": [
+    {
+      "id": "morning-brief",
+      "schedule": "0 8 * * 1-5",
+      "human": "weekdays ~8:00 AM",
+      "summary": "Short morning brief: today's calendar, inbox items that need a decision, and deadlines due this week, with links to the source."
+    },
+    {
+      "id": "pr-digest",
+      "schedule": "0 17 * * 1-5",
+      "human": "weekdays ~5:00 PM",
+      "summary": "Digest of open pull requests and review requests across your repositories: what is waiting on you, what is blocked, and what merged today."
+    }
+  ]
+}

@@ -1,0 +1,167 @@
+{
+  "$schema_version": 1,
+  "description": "Declarative single source of truth for an MCP stack. Contains NO secret values: only env var NAMES and op:// reference hints. Generate client configs with scripts/export-mcp.py.",
+  "conventions": {
+    "placeholders": "Generated configs reference secrets as ${ENV_VAR}; values come from the hydrated ~/.config/portable-env/.env (see scripts/hydrate-secrets.sh).",
+    "auth_modes": {
+      "oauth": "Client performs an interactive OAuth sign-in once per client/OS; no token is stored in this repo.",
+      "bearer_env": "Client sends Authorization: Bearer <token from env var>.",
+      "none": "No authentication needed."
+    }
+  },
+  "servers": [
+    {
+      "id": "gmail",
+      "name": "Gmail",
+      "service": "Google Workspace",
+      "transport": "http",
+      "url": "https://gmailmcp.googleapis.com/mcp/v1",
+      "auth": "oauth",
+      "env": [],
+      "fallback": {
+        "transport": "http",
+        "auth": "bearer_env",
+        "env": [
+          "GOOGLE_OAUTH_ACCESS_TOKEN"
+        ],
+        "note": "Google Workspace MCP endpoints accept an OAuth access token from a Google Cloud OAuth client; tokens expire, so prefer interactive OAuth."
+      },
+      "notes": "Official Google remote MCP (developers.google.com/workspace/gmail/api/reference/mcp). Hosted agent platforms may offer this as a native OAuth connector instead; reconnect in the platform UI. Requires a Google Cloud project with the MCP APIs enabled for direct client use."
+    },
+    {
+      "id": "google-drive",
+      "name": "Google Drive",
+      "service": "Google Workspace",
+      "transport": "http",
+      "url": "https://drivemcp.googleapis.com/mcp/v1",
+      "auth": "oauth",
+      "env": [],
+      "fallback": {
+        "transport": "http",
+        "auth": "bearer_env",
+        "env": [
+          "GOOGLE_OAUTH_ACCESS_TOKEN"
+        ]
+      },
+      "notes": "Official Google remote MCP (drivemcp.googleapis.com). Covers Drive/Docs/Sheets/Slides."
+    },
+    {
+      "id": "google-calendar",
+      "name": "Google Calendar",
+      "service": "Google Workspace",
+      "transport": "http",
+      "url": "https://calendarmcp.googleapis.com/mcp/v1",
+      "auth": "oauth",
+      "env": [],
+      "fallback": {
+        "transport": "http",
+        "auth": "bearer_env",
+        "env": [
+          "GOOGLE_OAUTH_ACCESS_TOKEN"
+        ]
+      },
+      "notes": "Official Google remote MCP (calendarmcp.googleapis.com)."
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "service": "GitHub",
+      "transport": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "auth": "bearer_env",
+      "env": [
+        "GITHUB_TOKEN"
+      ],
+      "notes": "Official GitHub remote MCP. PAT via GITHUB_TOKEN works headless; clients that support OAuth for it can sign in interactively instead. Local fallback: docker run -i --rm -e GITHUB_PERSONAL_ACCESS_TOKEN ghcr.io/github/github-mcp-server. The gh CLI (gh auth login) is separate."
+    },
+    {
+      "id": "origin",
+      "name": "Origin",
+      "service": "Cursor Origin",
+      "transport": "platform-native",
+      "auth": "oauth",
+      "env": [],
+      "notes": "Platform-native connector (e.g. in Cursor); no public standalone MCP endpoint to export. Optional: remove this entry if you do not use it."
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "service": "Notion",
+      "transport": "http",
+      "url": "https://mcp.notion.com/mcp",
+      "auth": "oauth",
+      "env": [],
+      "notes": "Official hosted Notion MCP with OAuth (developers.notion.com). Sign in to the workspace you want to use during the OAuth flow."
+    },
+    {
+      "id": "vercel",
+      "name": "Vercel",
+      "service": "Vercel",
+      "transport": "http",
+      "url": "https://mcp.vercel.com",
+      "auth": "oauth",
+      "env": [],
+      "notes": "Official Vercel remote MCP with OAuth (vercel.com/docs/agent-resources/vercel-mcp)."
+    },
+    {
+      "id": "supabase",
+      "name": "Supabase",
+      "service": "Supabase",
+      "transport": "http",
+      "url": "https://mcp.supabase.com/mcp",
+      "auth": "oauth",
+      "env": [],
+      "optional_env": [
+        "SUPABASE_ACCESS_TOKEN",
+        "SUPABASE_PROJECT_REF"
+      ],
+      "notes": "Official Supabase remote MCP; browser OAuth by default, PAT (SUPABASE_ACCESS_TOKEN) only for headless/CI."
+    },
+    {
+      "id": "slack",
+      "name": "Slack",
+      "service": "Slack",
+      "transport": "http",
+      "url": "https://mcp.slack.com/mcp",
+      "auth": "oauth",
+      "env": [],
+      "notes": "Official Slack remote MCP (docs.slack.dev/ai/slack-mcp-server); requires a Slack app approved for MCP."
+    },
+    {
+      "id": "shadcn",
+      "name": "shadcn/ui",
+      "service": "shadcn/ui registry",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "shadcn@latest",
+        "mcp"
+      ],
+      "auth": "none",
+      "env": [],
+      "notes": "Local stdio server; needs Node/npx only."
+    },
+    {
+      "id": "finance",
+      "name": "Finance",
+      "service": "Finance connector",
+      "transport": "platform-native",
+      "auth": "oauth",
+      "env": [],
+      "notes": "Platform-native connector; no public standalone MCP endpoint known. Optional: remove this entry if you do not use it."
+    },
+    {
+      "id": "x",
+      "name": "X",
+      "service": "X (Twitter)",
+      "transport": "http",
+      "url": "https://api.x.com/mcp",
+      "auth": "oauth",
+      "env": [],
+      "optional_env": [
+        "X_BEARER_TOKEN"
+      ],
+      "notes": "Official hosted X MCP (docs.x.com/tools/mcp)."
+    }
+  ]
+}

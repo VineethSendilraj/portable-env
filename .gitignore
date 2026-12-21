@@ -1,0 +1,69 @@
+# ---- Secrets: never commit ----
+.env
+.env.*
+!.env.template
+!.env.example
+*.env
+!*.env.template
+!secrets/op-template.env
+.envrc
+*.age
+*.agekey
+age-identity*
+age-identities*
+keys.txt
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
+id_rsa*
+id_ed25519*
+id_ecdsa*
+
+# ---- Auth state / tokens / cookies ----
+auth.json
+*credentials*.json
+.credentials.json
+oauth_creds.json
+hosts.yml
+.netrc
+.npmrc
+.pypirc
+cookies*
+*cookie*
+Cookies
+Cookies-journal
+Login Data*
+*.sqlite
+token*.json
+*token*.json
+.claude/
+.codex/
+.gemini/
+.grok/
+.config/gh/
+.op/
+
+# ---- Hydrated output / local state ----
+.hydrated/
+out/
+dist-local/
+*.log
+.DS_Store
+__pycache__/
+*.pyc
+node_modules/
+
+# generated MCP configs (contain only ${ENV_VAR} placeholders, regenerate any time)
+out/
+
+# ---- Confidential / personal: never commit ----
+# Locally exported logic (skills, tools, docs) is personal; only bundle/README.md is tracked.
+bundle/*
+!bundle/README.md
+*confidential*
+*Confidential*
+*-private/
+*-private
