@@ -9,6 +9,7 @@ to another machine:
 bash scripts/export-logic.sh --dry-run     # preview what would be copied
 bash scripts/export-logic.sh               # write bundle/
 python3 scripts/secret-scan.py --repo      # scan everything git would commit
+bash scripts/export-logic.sh --zip         # also write out/os-snapshot.zip
 ```
 
 After an export, `bundle/` can contain:

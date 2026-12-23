@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # export-logic.sh - snapshot your agent "logic" into bundle/ for migration.
 #
-#   bash scripts/export-logic.sh [--dry-run]
+#   bash scripts/export-logic.sh [--dry-run] [--zip [FILE]]
+#
+# --zip also writes the finished bundle as a zip snapshot (default FILE:
+# out/os-snapshot.zip, which is git-ignored). If python3's zipfile
+# is unavailable the zip step is skipped with a warning.
 #
 # Source roots are derived from WORKSPACE_ROOT (default: /workspace on Linux,
 # ~/workspace on macOS), each overridable individually.
@@ -41,21 +45,25 @@ fi
 TOOLS="${TOOLS:-}"
 DOCS_SRC="${DOCS_SRC:-}"
 CONFIDENTIAL_MARKERS="${CONFIDENTIAL_MARKERS:-$HOME/.config/portable-env/confidential-markers.txt}"
-DRY=0
-for a in "$@"; do
-  case "$a" in
+DRY=0; ZIP=0; ZIP_FILE="$ROOT/out/os-snapshot.zip"
+while [ $# -gt 0 ]; do
+  case "$1" in
     --dry-run) DRY=1 ;;
+    --zip) ZIP=1; if [ $# -gt 1 ] && [ "${2#-}" = "$2" ]; then ZIP_FILE="$2"; shift; fi ;;
+    --zip=*) ZIP=1; ZIP_FILE="${1#--zip=}" ;;
     -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "unknown arg: $a" >&2; exit 2 ;;
+    *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
+  shift
 done
 
 # Never copy files with these names.
 DENY_NAMES=( -name '.env' -o -name '.env.*' -o -name '*.env' -o -name 'auth.json' -o -name '*credentials*.json'
              -o -name 'oauth_creds.json' -o -name 'hosts.yml' -o -name '.netrc' -o -name '*.pem' -o -name '*.key'
              -o -name '*.p12' -o -name '*.pfx' -o -name '*.age' -o -name 'id_rsa*' -o -name 'id_ed25519*'
-             -o -name '*cookie*' -o -name 'Cookies*' -o -name '*.sqlite' -o -name '.library-fingerprint' )
-DENY_DIRS=( -name node_modules -o -name .git -o -name state -o -name logs -o -name worktrees -o -name venv -o -name .venv -o -name __pycache__ )
+             -o -name '*cookie*' -o -name 'Cookies*' -o -name '*.sqlite' -o -name '.library-fingerprint'
+             -o -name '*secret*' -o -name '*_token*' -o -name '*operator_key*' -o -name '*.jsonl' )
+DENY_DIRS=( -name .secrets -o -name .next -o -name .pytest_cache -o -name node_modules -o -name .git -o -name state -o -name logs -o -name worktrees -o -name venv -o -name .venv -o -name __pycache__ )
 
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/portable-env-export.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
@@ -198,3 +206,21 @@ log "==> bundle written to $ROOT/bundle ($(find "$ROOT/bundle" -type f | wc -l |
 
 log "==> secret scan of whole repo (git view)"
 python3 "$ROOT/scripts/secret-scan.py" --repo
+
+if [ "$ZIP" = 1 ]; then
+  log "==> zip snapshot"
+  mkdir -p "$(dirname "$ZIP_FILE")"
+  if python3 - "$ROOT/bundle" "$ZIP_FILE" <<'PY'
+import os, sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+tmp = dst + ".tmp"
+with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+    for d, dirs, files in os.walk(src):
+        dirs.sort()
+        for f in sorted(files):
+            full = os.path.join(d, f)
+            z.write(full, os.path.join("bundle", os.path.relpath(full, src)))
+os.replace(tmp, dst)
+PY
+  then log "  wrote $ZIP_FILE"; else log "  WARN: zip snapshot not written" >&2; fi
+fi

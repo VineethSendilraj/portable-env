@@ -32,6 +32,7 @@ static API keys from Bitwarden, 1Password or `age` — without ever putting a cr
 | `bundle/` | Where `export-logic.sh` writes your local snapshot. Only `bundle/README.md` is committed; exported content is git-ignored by default. |
 | `routines/manifest.example.json` | Example scheduled routines (a morning brief and a PR digest) to adapt to your own scheduler. |
 | `MIGRATION.md` | Portability matrix and the new-machine checklist. |
+| `docs/content-tools.md` | Optional media, publishing and dashboard tools: install notes, env var names, and the `--zip` snapshot. |
 
 ## Quick start on a new machine
 
